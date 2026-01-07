@@ -67,6 +67,6 @@ Enter Background Hex color (default #000000): #FFFFFF
 [3] Flatten to Single Color (Silhouettes only)
 Select option [1-3] (default 1): 1
 
-Success! Saved as: company_logo-avatar.png
+Success! Saved as: company_logo-avatar.svg
 ```
 
