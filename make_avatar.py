@@ -1,194 +1,153 @@
 import os
-import sys
+import base64
+import xml.etree.ElementTree as ET
+import re
+from PIL import Image
 from io import BytesIO
-from PIL import Image, ImageDraw, ImageOps
 
-# Try CairoSVG first (best for gradients), then svglib as fallback
-try:
-    import cairosvg
-    CAIROSVG_SUPPORT = True
-    print("Using CairoSVG (supports gradients)")
-except ImportError:
-    CAIROSVG_SUPPORT = False
-
-try:
-    from svglib.svglib import svg2rlg
-    from reportlab.graphics import renderPM
-    SVG_SUPPORT = True
-except ImportError:
-    SVG_SUPPORT = False
-
-def hex_to_rgba(hex_code):
+def hex_to_rgb(hex_code):
     hex_code = hex_code.lstrip('#')
     if len(hex_code) == 3:
         hex_code = ''.join([c*2 for c in hex_code])
-    return tuple(int(hex_code[i:i+2], 16) for i in (0, 2, 4)) + (255,)
+    return tuple(int(hex_code[i:i+2], 16) for i in (0, 2, 4))
 
-def list_image_files():
-    extensions = ['.png', '.jpg', '.jpeg', '.webp']
-    if CAIROSVG_SUPPORT or SVG_SUPPORT:
-        extensions.append('.svg')
-    files = [f for f in os.listdir('.') if any(f.lower().endswith(ext) for ext in extensions)]
-    return sorted(files)
+def get_svg_dimensions(filepath):
+    """Parses SVG file to find width/height or viewBox."""
+    try:
+        tree = ET.parse(filepath)
+        root = tree.getroot()
+        w_str = root.get('width')
+        h_str = root.get('height')
+        viewbox = root.get('viewBox')
 
-def load_image(filename, target_width=None):
-    """Load SVG with CairoSVG (gradients) or svglib (fallback)."""
-    if filename.lower().endswith('.svg'):
-        if CAIROSVG_SUPPORT:
-            print("Converting SVG with CairoSVG (gradient support)...")
-            scale_factor = target_width / 100.0 if target_width else 1.0
-            png_data = cairosvg.svg2png(url=filename, output_width=target_width, scale=scale_factor)
-            return Image.open(BytesIO(png_data)).convert("RGBA")
-        elif SVG_SUPPORT:
-            print("Converting SVG with svglib (limited gradient support)...")
-            drawing = svg2rlg(filename)
-            if target_width and drawing.width > 0:
-                scale_factor = target_width / drawing.width
-                drawing.width *= scale_factor
-                drawing.height *= scale_factor
-                drawing.scale(scale_factor, scale_factor)
-            png_data = renderPM.drawToString(drawing, fmt='PNG')
-            return Image.open(BytesIO(png_data)).convert("RGBA")
-        else:
-            raise ImportError("No SVG support. Install 'cairosvg' or 'svglib reportlab'")
-    else:
-        return Image.open(filename).convert("RGBA")
+        def parse_val(val):
+            if not val: return None
+            match = re.search(r'([\d.]+)', val)
+            return float(match.group(1)) if match else None
 
-def remove_white_background(img, tolerance=230):
-    """Makes white pixels transparent."""
-    print("Applying white background removal...")
-    img = img.convert("RGBA")
+        w = parse_val(w_str)
+        h = parse_val(h_str)
 
-    # FIX: Convert to list to avoid DeprecationWarning and ensure compatibility
-    datas = list(img.getdata())
-    new_data = []
+        if w and h:
+            return w, h
+        if viewbox:
+            parts = viewbox.replace(',', ' ').split()
+            if len(parts) >= 4:
+                return float(parts[2]), float(parts[3])
+    except:
+        pass
+    return (100, 100) # Default fallback
 
-    for item in datas:
-        # Check if pixel is white/near-white
-        if item[0] > tolerance and item[1] > tolerance and item[2] > tolerance and item[3] > 0:
-            new_data.append((255, 255, 255, 0))
-        else:
-            new_data.append(item)
+def image_to_base64(filepath, mime_type):
+    with open(filepath, "rb") as f:
+        return base64.b64encode(f.read()).decode('utf-8')
 
-    img.putdata(new_data)
-    return img
+def create_svg_avatar():
+    files = [f for f in os.listdir('.') if f.lower().endswith(('.svg', '.png', '.jpg', '.jpeg', '.webp'))]
+    files.sort()
 
-def recolor_image(img, color):
-    """Flatten to single color (silhouette)."""
-    print(f"Flattening logo to single color...")
-    colored_img = Image.new("RGBA", img.size, color)
-    mask = img.split()[3]
-    colored_img.putalpha(mask)
-    return colored_img
-
-def invert_logo_color(img):
-    """Invert all colors (preserves gradients)."""
-    print("Inverting logo colors...")
-    if img.mode == 'RGBA':
-        r, g, b, a = img.split()
-        r = ImageOps.invert(r)
-        g = ImageOps.invert(g)
-        b = ImageOps.invert(b)
-        return Image.merge('RGBA', (r, g, b, a))
-    else:
-        return ImageOps.invert(img)
-
-def create_avatar():
-    files = list_image_files()
     if not files:
-        print("No supported image files found.")
+        print("No image files found.")
         return
 
     print("\n--- Select an Image ---")
-    for i, file in enumerate(files):
-        print(f"[{i + 1}] {file}")
+    for i, f in enumerate(files):
+        print(f"[{i+1}] {f}")
 
     try:
-        selection = input("\nEnter file number: ").strip()
-        filename = files[int(selection) - 1]
-    except (ValueError, IndexError): # FIX: Changed IndexIndex to IndexError
-        print("Invalid selection.")
+        idx = int(input("\nEnter file number: ").strip()) - 1
+        filename = files[idx]
+    except:
+        print("Invalid selection")
         return
 
-    # 1. Background Color
-    bg_input = input("Enter Background Hex color (default #000000): ").strip()
-    bg_color = hex_to_rgba(bg_input) if bg_input else (0, 0, 0, 255)
+    # 1. Background
+    bg_hex = input("Enter Background Hex (default #000000): ").strip() or "#000000"
 
-    # 2. Color Processing Options
-    print("\n--- Color Options ---")
-    print("[1] Keep Original Colors (Recommended for rainbow/gradient logos)")
-    print("[2] Invert Colors (Swaps colors, preserves gradients)")
-    print("[3] Flatten to Single Color (Silhouettes only)")
+    # 2. Options
+    print("\n--- Options ---")
+    print("[1] Original Colors")
+    print("[2] Invert Colors (CSS Filter)")
+    print("[3] Flatten to Single Color (CSS Filter)")
+    opt = input("Select [1-3]: ").strip() or "1"
 
-    color_choice = input("Select option [1-3] (default 1): ").strip() or '1'
+    filter_attr = ""
+    if opt == '2':
+        filter_attr = 'filter="invert(1)"'
+    elif opt == '3':
+        # Brightness 0 makes it black. If user wants another color,
+        # simple CSS filters are tricky. For now, we assume Black/Dark silhouette
+        # or just Invert for White.
+        # A simple "make it white" filter is brightness(0) invert(1)
+        flat_choice = input("Flatten to [B]lack or [W]hite? ").lower().strip()
+        if flat_choice == 'w':
+             filter_attr = 'filter="brightness(0) invert(1)"'
+        else:
+             filter_attr = 'filter="brightness(0)"'
 
-    target_flat_color = None
-    should_invert = False
+    # Processing
+    ext = os.path.splitext(filename)[1].lower()
+    is_svg = ext == '.svg'
 
-    if color_choice == '2':
-        should_invert = True
-    elif color_choice == '3':
-        flat_hex = input("Enter Hex color for the logo (e.g. #FFFFFF): ").strip()
-        if flat_hex:
-            try:
-                target_flat_color = hex_to_rgba(flat_hex)
-            except ValueError:
-                print("Invalid hex. Skipping recolor.")
-
-    # Settings
-    output_size = (512, 512)
+    output_size = 512
     padding = 75
+    target_size = output_size - (padding * 2)
+    center = output_size / 2
 
-    try:
-        # FIX: Define BOTH width and height targets
-        target_logo_w = output_size[0] - (padding * 2)
-        target_logo_h = output_size[1] - (padding * 2)
+    # Get Data & Dimensions
+    if is_svg:
+        # Vector Path
+        img_w, img_h = get_svg_dimensions(filename)
+        b64_data = image_to_base64(filename, "image/svg+xml")
+        mime = "image/svg+xml"
+    else:
+        # Raster Path (Use Pillow to process/cleanup)
+        img = Image.open(filename).convert("RGBA")
 
-        # Load
-        img = load_image(filename, target_width=target_logo_w)
+        # Simple white bg removal for raster
+        data = list(img.getdata())
+        new_data = []
+        for item in data:
+            if item[0]>230 and item[1]>230 and item[2]>230:
+                new_data.append((255,255,255,0))
+            else:
+                new_data.append(item)
+        img.putdata(new_data)
 
-        # Process
-        img = remove_white_background(img)
+        # Save to buffer
+        buf = BytesIO()
+        img.save(buf, format="PNG")
+        b64_data = base64.b64encode(buf.getvalue()).decode('utf-8')
+        mime = "image/png"
+        img_w, img_h = img.size
 
-        if target_flat_color:
-            img = recolor_image(img, target_flat_color)
-        elif should_invert:
-            img = invert_logo_color(img)
+    # Calculate Aspect Ratio Fit
+    scale = min(target_size / img_w, target_size / img_h)
+    final_w = img_w * scale
+    final_h = img_h * scale
+    pos_x = (output_size - final_w) / 2
+    pos_y = (output_size - final_h) / 2
 
-        # Resize
-        width_ratio = target_logo_w / img.width
-        # FIX: Now target_logo_h is defined, this line works
-        height_ratio = target_logo_h / img.height
-        scale_factor = min(width_ratio, height_ratio)
+    # Generate SVG Content
+    svg_content = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {output_size} {output_size}" width="{output_size}" height="{output_size}">
+  <!-- Background -->
+  <circle cx="{center}" cy="{center}" r="{center}" fill="{bg_hex}" />
 
-        new_size = (int(img.width * scale_factor), int(img.height * scale_factor))
-        img = img.resize(new_size, Image.Resampling.LANCZOS)
+  <!-- Content -->
+  <image
+      href="data:{mime};base64,{b64_data}"
+      x="{pos_x}" y="{pos_y}"
+      width="{final_w}" height="{final_h}"
+      {filter_attr}
+  />
+</svg>"""
 
-        # Compose
-        avatar = Image.new("RGBA", output_size, (0, 0, 0, 0))
-        mask = Image.new("L", output_size, 0)
-        draw = ImageDraw.Draw(mask)
-        draw.ellipse([(0, 0), output_size], fill=255)
+    out_name = os.path.splitext(filename)[0] + "-avatar.svg"
+    with open(out_name, "w") as f:
+        f.write(svg_content)
 
-        base_circle = Image.new("RGBA", output_size, bg_color)
-        avatar.paste(base_circle, (0, 0), mask=mask)
-
-        pos_x = (output_size[0] - img.width) // 2
-        pos_y = (output_size[1] - img.height) // 2
-
-        avatar.paste(img, (pos_x, pos_y), mask=img)
-
-        name, _ = os.path.splitext(filename)
-        output_filename = f"{name}-avatar.png"
-        avatar.save(output_filename)
-
-        print(f"\nSuccess! Saved as: {output_filename}")
-
-    except Exception as e:
-        print(f"\nError: {e}")
-        if "cairosvg" in str(e) or "svglib" in str(e):
-             print("Install dependencies: pip install cairosvg svglib reportlab")
+    print(f"\nSuccess! Created vector SVG: {out_name}")
 
 if __name__ == "__main__":
-    create_avatar()
+    create_svg_avatar()
 

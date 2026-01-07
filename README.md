@@ -6,7 +6,7 @@ A Python utility that converts raw logos (SVG, PNG, JPG) into professional, high
 
 | Original Image | Avatar version |
 | :------------: | :------------: |
-| ![gemini-color.svg](./img/gemini-color.svg) | ![gemini-color-avatar.png](./img/gemini-color-avatar.png) |
+| ![gemini-color.svg](./img/gemini-color.svg) | ![gemini-color-avatar.svg](./img/gemini-color-avatar.svg) |
 
 ## Features
 
