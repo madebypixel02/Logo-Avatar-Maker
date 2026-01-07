@@ -2,6 +2,12 @@
 
 A Python utility that converts raw logos (SVG, PNG, JPG) into professional, high-quality social media avatars. It automatically handles centering, background colors, and format conversion—fixing common issues like blurriness in SVGs and white background artifacts.
 
+## Example
+
+| Original Image | Avatar version |
+| :------------: | :------------: |
+| ![gemini-color.svg](./img/gemini-color.svg) | ![gemini-color-avatar.png](./img/gemini-color-avatar.png) |
+
 ## Features
 
 *   **High-Quality SVG Rendering**: Uses `CairoSVG` (with `svglib` fallback) to render vector logos at perfect resolution, preserving complex gradients and details .
